@@ -1,0 +1,20 @@
+# Environment
+.env
+.env.*
+
+# Virtual environments
+lc_env/
+lc_env_clean/
+venv/
+.venv/
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+
+# FAISS index (generated at runtime)
+faiss_index/
+
+# macOS
+.DS_Store

@@ -1,0 +1,820 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RAG Pipeline Visualizer</title>
+<style>
+  :root {
+    --green: #00ff9f;
+    --green-dim: #00ff9f33;
+    --green-mid: #00ff9f88;
+    --bg: #050a06;
+    --surface: #0a1a0d;
+    --border: #1a3320;
+    --text-dim: #4a7a5a;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'Courier New', monospace;
+    background: var(--bg);
+    color: var(--green);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* ── Header ── */
+  header {
+    text-align: center;
+    padding: 28px 20px 0;
+    position: relative;
+  }
+  header h1 {
+    font-size: 1.4rem;
+    letter-spacing: 6px;
+    text-transform: uppercase;
+    text-shadow: 0 0 20px var(--green);
+  }
+  header p {
+    font-size: 0.65rem;
+    color: var(--text-dim);
+    letter-spacing: 3px;
+    margin-top: 6px;
+  }
+
+  /* ── Input ── */
+  .input-row {
+    display: flex;
+    justify-content: center;
+    gap: 0;
+    margin: 24px auto 0;
+    width: min(640px, 90vw);
+  }
+  .input-row input {
+    flex: 1;
+    padding: 12px 16px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-right: none;
+    color: var(--green);
+    font-family: inherit;
+    font-size: 0.85rem;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+  .input-row input:focus { border-color: var(--green-mid); }
+  .input-row input::placeholder { color: var(--text-dim); }
+  .input-row button {
+    padding: 12px 24px;
+    background: var(--green);
+    border: none;
+    color: #000;
+    font-family: inherit;
+    font-size: 0.8rem;
+    font-weight: bold;
+    letter-spacing: 2px;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .input-row button:hover { background: #00ffc0; box-shadow: 0 0 20px var(--green); }
+  .input-row button:disabled { opacity: 0.4; cursor: default; box-shadow: none; }
+
+  /* ── Pipeline canvas ── */
+  .pipeline-wrap {
+    position: relative;
+    margin: 40px auto 0;
+    width: min(900px, 96vw);
+    height: 160px;
+  }
+  .pipeline-svg {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    pointer-events: none;
+  }
+  .nodes-row {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  /* ── Node ── */
+  .node {
+    width: 120px;
+    height: 100px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    cursor: pointer;
+    position: relative;
+    transition: border-color 0.3s, background 0.3s, transform 0.3s;
+    z-index: 2;
+    user-select: none;
+  }
+  .node .node-icon {
+    font-size: 1.6rem;
+    line-height: 1;
+    transition: transform 0.3s;
+  }
+  .node .node-label {
+    font-size: 0.6rem;
+    letter-spacing: 2px;
+    color: var(--text-dim);
+    text-align: center;
+    transition: color 0.3s;
+    text-transform: uppercase;
+  }
+  .node .node-status {
+    position: absolute;
+    top: 8px; right: 10px;
+    font-size: 0.55rem;
+    color: var(--text-dim);
+    letter-spacing: 1px;
+    transition: color 0.3s;
+  }
+  .node .node-badge {
+    position: absolute;
+    bottom: 8px;
+    font-size: 0.5rem;
+    letter-spacing: 1px;
+    color: transparent;
+    transition: color 0.4s;
+  }
+
+  /* Node states */
+  .node.active {
+    border-color: var(--green);
+    background: #0a2010;
+    transform: scale(1.06);
+    box-shadow: 0 0 0 1px var(--green-dim),
+                0 0 24px var(--green-dim),
+                0 0 48px #00ff9f18;
+    animation: nodePulse 1.2s ease-in-out infinite;
+  }
+  .node.active .node-label { color: var(--green); }
+  .node.active .node-status { color: var(--green); }
+  .node.active .node-icon { transform: scale(1.1); }
+
+  .node.done {
+    border-color: #00ff9f55;
+    background: #07160a;
+  }
+  .node.done .node-label { color: #00ff9f88; }
+  .node.done .node-status { color: #00ff9f66; }
+  .node.done .node-badge { color: #00ff9f55; }
+
+  .node.error {
+    border-color: #ff4444;
+    box-shadow: 0 0 20px #ff444444;
+  }
+
+  .node:hover:not(.active) {
+    border-color: var(--green-mid);
+    transform: scale(1.03);
+  }
+
+  @keyframes nodePulse {
+    0%, 100% { box-shadow: 0 0 0 1px var(--green-dim), 0 0 20px var(--green-dim); }
+    50%       { box-shadow: 0 0 0 2px var(--green-mid), 0 0 40px #00ff9f33, 0 0 60px #00ff9f15; }
+  }
+
+  /* ── SVG path & particle ── */
+  .pipe-path {
+    fill: none;
+    stroke: var(--border);
+    stroke-width: 1.5;
+    transition: stroke 0.4s;
+  }
+  .pipe-path.active { stroke: var(--green-mid); }
+  .pipe-path.done   { stroke: #00ff9f44; }
+
+  .particle {
+    r: 4;
+    fill: var(--green);
+    filter: url(#glow);
+    opacity: 0;
+  }
+  .particle.moving {
+    opacity: 1;
+    animation: moveParticle var(--dur, 0.6s) ease-in-out forwards;
+  }
+  @keyframes moveParticle {
+    0%   { offset-distance: 0%;   opacity: 0; }
+    10%  { opacity: 1; }
+    90%  { opacity: 1; }
+    100% { offset-distance: 100%; opacity: 0; }
+  }
+
+  /* Arrow head on paths */
+  .arrow-head {
+    fill: var(--border);
+    transition: fill 0.4s;
+  }
+  .arrow-head.active { fill: var(--green); }
+  .arrow-head.done   { fill: #00ff9f55; }
+
+  /* ── Bottom panels ── */
+  .bottom {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin: 24px auto 0;
+    width: min(900px, 96vw);
+    padding-bottom: 32px;
+  }
+
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  .panel-header {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    font-size: 0.6rem;
+    letter-spacing: 3px;
+    color: var(--text-dim);
+    text-transform: uppercase;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .panel-dot {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: var(--green);
+    box-shadow: 0 0 8px var(--green);
+    animation: blink 1.5s infinite;
+  }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.2} }
+
+  /* Log */
+  .log-body {
+    height: 220px;
+    overflow-y: auto;
+    padding: 12px;
+    scroll-behavior: smooth;
+  }
+  .log-body::-webkit-scrollbar { width: 4px; }
+  .log-body::-webkit-scrollbar-track { background: transparent; }
+  .log-body::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  .log-entry {
+    display: flex;
+    gap: 10px;
+    align-items: baseline;
+    margin-bottom: 8px;
+    font-size: 0.72rem;
+    opacity: 0;
+    animation: fadeSlideIn 0.3s ease forwards;
+  }
+  @keyframes fadeSlideIn {
+    from { opacity: 0; transform: translateX(-6px); }
+    to   { opacity: 1; transform: translateX(0); }
+  }
+  .log-ts { color: var(--text-dim); font-size: 0.58rem; flex-shrink: 0; }
+  .log-icon { flex-shrink: 0; }
+  .log-msg { color: #b0ffce; word-break: break-all; }
+  .log-msg span { color: var(--text-dim); }
+
+  /* Detail panel */
+  .detail-body {
+    height: 220px;
+    overflow-y: auto;
+    padding: 16px;
+  }
+  .detail-body::-webkit-scrollbar { width: 4px; }
+  .detail-body::-webkit-scrollbar-track { background: transparent; }
+  .detail-body::-webkit-scrollbar-thumb { background: var(--border); }
+
+  .detail-empty {
+    color: var(--text-dim);
+    font-size: 0.7rem;
+    text-align: center;
+    margin-top: 60px;
+    letter-spacing: 2px;
+  }
+  .detail-node-name {
+    font-size: 0.65rem;
+    letter-spacing: 3px;
+    color: var(--green);
+    margin-bottom: 12px;
+    text-transform: uppercase;
+  }
+  .detail-event {
+    margin-bottom: 14px;
+    opacity: 0;
+    animation: fadeSlideIn 0.35s ease forwards;
+  }
+  .detail-event-header {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin-bottom: 4px;
+  }
+  .detail-event-label {
+    font-size: 0.68rem;
+    color: var(--green);
+    letter-spacing: 1px;
+  }
+  .detail-event-ts {
+    font-size: 0.55rem;
+    color: var(--text-dim);
+    margin-left: auto;
+  }
+  .detail-event-body {
+    font-size: 0.65rem;
+    color: #7abf8a;
+    background: #07130a;
+    border-left: 2px solid var(--border);
+    padding: 6px 10px;
+    border-radius: 0 4px 4px 0;
+    word-break: break-all;
+    line-height: 1.5;
+  }
+
+  /* Final answer banner */
+  .answer-banner {
+    margin: 16px auto;
+    width: min(900px, 96vw);
+    background: #0a2010;
+    border: 1px solid var(--green-mid);
+    border-radius: 8px;
+    padding: 16px 20px;
+    font-size: 0.8rem;
+    line-height: 1.7;
+    color: #cfffdf;
+    display: none;
+    animation: fadeSlideIn 0.4s ease;
+    box-shadow: 0 0 20px var(--green-dim);
+  }
+  .answer-banner .ans-label {
+    font-size: 0.6rem;
+    letter-spacing: 3px;
+    color: var(--green);
+    margin-bottom: 8px;
+    text-transform: uppercase;
+  }
+
+  /* Scanline overlay */
+  body::after {
+    content: '';
+    position: fixed;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,255,159,0.015) 2px,
+      rgba(0,255,159,0.015) 4px
+    );
+    pointer-events: none;
+    z-index: 999;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>⚡ RAG Pipeline Visualizer</h1>
+  <p>Real-time LangChain agent execution · WebSocket</p>
+</header>
+
+<div class="input-row">
+  <input id="query" placeholder="Ask something about DevOps..." />
+  <button id="runBtn" onclick="runQuery()">RUN ▶</button>
+</div>
+
+<!-- Answer banner -->
+<div class="answer-banner" id="answerBanner">
+  <div class="ans-label">🎯 Final Answer</div>
+  <div id="answerText"></div>
+</div>
+
+<!-- Pipeline -->
+<div class="pipeline-wrap">
+  <!-- SVG layer for paths + particles -->
+  <svg class="pipeline-svg" id="pipelineSvg" overflow="visible">
+    <defs>
+      <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+        <feGaussianBlur stdDeviation="3" result="blur"/>
+        <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+      </filter>
+      <marker id="arrow-idle" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+        <path d="M0,0 L6,3 L0,6 Z" class="arrow-head" id="mIdle"/>
+      </marker>
+      <marker id="arrow-active" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+        <path d="M0,0 L6,3 L0,6 Z" fill="#00ff9f"/>
+      </marker>
+      <marker id="arrow-done" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+        <path d="M0,0 L6,3 L0,6 Z" fill="#00ff9f55"/>
+      </marker>
+    </defs>
+    <!-- paths injected by JS -->
+  </svg>
+
+  <!-- Nodes -->
+  <div class="nodes-row" id="nodesRow">
+    <div class="node" id="n-query"     onclick="selectNode('query')">
+      <div class="node-icon">⚡</div>
+      <div class="node-label">User Query</div>
+      <div class="node-status" id="s-query">IDLE</div>
+      <div class="node-badge" id="b-query">✓ DONE</div>
+    </div>
+    <div class="node" id="n-chain"     onclick="selectNode('chain')">
+      <div class="node-icon">🔗</div>
+      <div class="node-label">Chain</div>
+      <div class="node-status" id="s-chain">IDLE</div>
+      <div class="node-badge" id="b-chain">✓ DONE</div>
+    </div>
+    <div class="node" id="n-retriever" onclick="selectNode('retriever')">
+      <div class="node-icon">🔍</div>
+      <div class="node-label">Retriever</div>
+      <div class="node-status" id="s-retriever">IDLE</div>
+      <div class="node-badge" id="b-retriever">✓ DONE</div>
+    </div>
+    <div class="node" id="n-tool"      onclick="selectNode('tool')">
+      <div class="node-icon">🛠</div>
+      <div class="node-label">Tool</div>
+      <div class="node-status" id="s-tool">IDLE</div>
+      <div class="node-badge" id="b-tool">✓ DONE</div>
+    </div>
+    <div class="node" id="n-llm"       onclick="selectNode('llm')">
+      <div class="node-icon">🧠</div>
+      <div class="node-label">LLM</div>
+      <div class="node-status" id="s-llm">IDLE</div>
+      <div class="node-badge" id="b-llm">✓ DONE</div>
+    </div>
+    <div class="node" id="n-answer"    onclick="selectNode('answer')">
+      <div class="node-icon">🎯</div>
+      <div class="node-label">Answer</div>
+      <div class="node-status" id="s-answer">IDLE</div>
+      <div class="node-badge" id="b-answer">✓ DONE</div>
+    </div>
+  </div>
+</div>
+
+<!-- Bottom panels -->
+<div class="bottom">
+  <div class="panel">
+    <div class="panel-header">
+      <span>Event Stream</span>
+      <div class="panel-dot" id="wsDot" style="background:#444;box-shadow:none;animation:none"></div>
+    </div>
+    <div class="log-body" id="logBody"></div>
+  </div>
+  <div class="panel">
+    <div class="panel-header">
+      <span>Step Inspector</span>
+      <span id="inspectorNodeName" style="color:var(--green);font-size:0.6rem"></span>
+    </div>
+    <div class="detail-body" id="detailBody">
+      <div class="detail-empty">Click any node<br>to inspect its events</div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ─────────────────────────────────────────────
+// State
+// ─────────────────────────────────────────────
+const NODE_ORDER = ['query','chain','retriever','tool','llm','answer'];
+
+// Map backend step → node id
+const STEP_MAP = {
+  query_received:  'query',
+  chain_start:     'chain',
+  chain_end:       'chain',
+  retriever_start: 'retriever',
+  retriever_end:   'retriever',
+  agent_action:    'tool',
+  tool_start:      'tool',
+  tool_end:        'tool',
+  llm_start:       'llm',
+  llm_end:         'llm',
+  agent_finish:    'answer',
+  final_answer:    'answer',
+  error:           null,
+};
+
+// Which node is currently "active" (highlighted)
+let activeNode = null;
+// Selected node for inspector panel
+let selectedNode = null;
+// Events per node
+const nodeEvents = { query:[], chain:[], retriever:[], tool:[], llm:[], answer:[] };
+// Path elements between nodes
+const pathEls = {};
+// Start times for nodes
+const nodeStart = {};
+
+// ─────────────────────────────────────────────
+// SVG paths — drawn after layout is known
+// ─────────────────────────────────────────────
+function buildPaths() {
+  const svg  = document.getElementById('pipelineSvg');
+  const wrap = document.querySelector('.pipeline-wrap');
+  const nodes = NODE_ORDER.map(id => document.getElementById('n-' + id));
+
+  // Remove old paths
+  svg.querySelectorAll('.pipe-path, .pipe-particle').forEach(el => el.remove());
+
+  for (let i = 0; i < nodes.length - 1; i++) {
+    const a = nodes[i];
+    const b = nodes[i + 1];
+    const r1 = a.getBoundingClientRect();
+    const r2 = b.getBoundingClientRect();
+    const wr = wrap.getBoundingClientRect();
+
+    const x1 = r1.right  - wr.left;
+    const y1 = r1.top    - wr.top + r1.height / 2;
+    const x2 = r2.left   - wr.left;
+    const y2 = r2.top    - wr.top + r2.height / 2;
+
+    // Path
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    path.setAttribute('x1', x1);
+    path.setAttribute('y1', y1);
+    path.setAttribute('x2', x2 - 8);  // leave room for arrowhead
+    path.setAttribute('y2', y2);
+    path.setAttribute('class', 'pipe-path');
+    path.setAttribute('marker-end', 'url(#arrow-idle)');
+    path.dataset.from = NODE_ORDER[i];
+    path.dataset.to   = NODE_ORDER[i + 1];
+    svg.appendChild(path);
+    pathEls[NODE_ORDER[i] + '-' + NODE_ORDER[i+1]] = path;
+
+    // Particle circle (motion via JS)
+    const circ = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    circ.setAttribute('class', 'pipe-particle');
+    circ.setAttribute('r', '4');
+    circ.setAttribute('fill', '#00ff9f');
+    circ.setAttribute('filter', 'url(#glow)');
+    circ.setAttribute('opacity', '0');
+    circ.dataset.key = NODE_ORDER[i] + '-' + NODE_ORDER[i+1];
+    circ.dataset.x1 = x1;
+    circ.dataset.y1 = y1;
+    circ.dataset.x2 = x2 - 8;
+    circ.dataset.y2 = y2;
+    svg.appendChild(circ);
+  }
+}
+
+window.addEventListener('resize', buildPaths);
+window.addEventListener('load',   () => setTimeout(buildPaths, 100));
+
+// ─────────────────────────────────────────────
+// Node activation
+// ─────────────────────────────────────────────
+function activateNode(nodeId) {
+  if (nodeId === activeNode) return;
+
+  // Fire particle on the incoming edge
+  const prevIdx = NODE_ORDER.indexOf(nodeId) - 1;
+  if (prevIdx >= 0) {
+    const fromId = NODE_ORDER[prevIdx];
+    shootParticle(fromId, nodeId);
+    setPathState(fromId, nodeId, 'active');
+  }
+
+  // Dim previous active
+  if (activeNode) markDone(activeNode);
+
+  // Activate new
+  const el = document.getElementById('n-' + nodeId);
+  el.className = 'node active';
+  document.getElementById('s-' + nodeId).textContent = 'ACTIVE';
+  nodeStart[nodeId] = Date.now();
+  activeNode = nodeId;
+}
+
+function markDone(nodeId) {
+  const el = document.getElementById('n-' + nodeId);
+  el.className = 'node done';
+  document.getElementById('s-' + nodeId).textContent = 'DONE';
+  // Mark all incoming paths done
+  const idx = NODE_ORDER.indexOf(nodeId);
+  if (idx > 0) setPathState(NODE_ORDER[idx - 1], nodeId, 'done');
+}
+
+function resetAll() {
+  NODE_ORDER.forEach(id => {
+    const el = document.getElementById('n-' + id);
+    el.className = 'node';
+    document.getElementById('s-' + id).textContent = 'IDLE';
+    nodeEvents[id] = [];
+  });
+  Object.values(pathEls).forEach(p => {
+    p.className.baseVal = 'pipe-path';
+    p.setAttribute('marker-end', 'url(#arrow-idle)');
+  });
+  activeNode = null;
+  document.getElementById('logBody').innerHTML = '';
+  document.getElementById('answerBanner').style.display = 'none';
+  if (selectedNode) refreshDetail(selectedNode);
+}
+
+// ─────────────────────────────────────────────
+// Path state
+// ─────────────────────────────────────────────
+function setPathState(fromId, toId, state) {
+  const key  = fromId + '-' + toId;
+  const path = pathEls[key];
+  if (!path) return;
+  path.className.baseVal = 'pipe-path ' + state;
+  path.setAttribute('marker-end', `url(#arrow-${state})`);
+}
+
+// ─────────────────────────────────────────────
+// Particle animation
+// ─────────────────────────────────────────────
+function shootParticle(fromId, toId) {
+  const key  = fromId + '-' + toId;
+  const svg  = document.getElementById('pipelineSvg');
+  const circ = svg.querySelector(`.pipe-particle[data-key="${key}"]`);
+  if (!circ) return;
+
+  const x1 = parseFloat(circ.dataset.x1);
+  const y1 = parseFloat(circ.dataset.y1);
+  const x2 = parseFloat(circ.dataset.x2);
+  const y2 = parseFloat(circ.dataset.y2);
+  const dur = 500; // ms
+
+  let start = null;
+  circ.setAttribute('opacity', '1');
+
+  function step(ts) {
+    if (!start) start = ts;
+    const t = Math.min((ts - start) / dur, 1);
+    const ease = t < 0.5 ? 2*t*t : -1+(4-2*t)*t; // ease in-out
+    circ.setAttribute('cx', x1 + (x2 - x1) * ease);
+    circ.setAttribute('cy', y1 + (y2 - y1) * ease);
+    if (t < 1) requestAnimationFrame(step);
+    else circ.setAttribute('opacity', '0');
+  }
+  requestAnimationFrame(step);
+}
+
+// ─────────────────────────────────────────────
+// Log stream
+// ─────────────────────────────────────────────
+function addLog(icon, label, detail, ts) {
+  const box = document.getElementById('logBody');
+  const d = new Date(ts);
+  const timeStr = d.toLocaleTimeString('en-US', {hour12:false, hour:'2-digit', minute:'2-digit', second:'2-digit'});
+  const entry = document.createElement('div');
+  entry.className = 'log-entry';
+  entry.innerHTML = `
+    <span class="log-ts">${timeStr}</span>
+    <span class="log-icon">${icon}</span>
+    <span class="log-msg">${escHtml(label)} <span>${detail ? '· ' + escHtml(detail.slice(0,80)) : ''}</span></span>
+  `;
+  box.appendChild(entry);
+  box.scrollTop = box.scrollHeight;
+}
+
+// ─────────────────────────────────────────────
+// Inspector panel
+// ─────────────────────────────────────────────
+function selectNode(nodeId) {
+  selectedNode = nodeId;
+  document.getElementById('inspectorNodeName').textContent = nodeId.toUpperCase();
+  refreshDetail(nodeId);
+}
+
+function refreshDetail(nodeId) {
+  const body   = document.getElementById('detailBody');
+  const events = nodeEvents[nodeId] || [];
+  if (!events.length) {
+    body.innerHTML = `<div class="detail-empty">No events yet<br>for ${nodeId.toUpperCase()}</div>`;
+    return;
+  }
+  body.innerHTML = `<div class="detail-node-name">${nodeId.toUpperCase()} · ${events.length} event${events.length>1?'s':''}</div>`;
+  events.forEach((ev, i) => {
+    const d = new Date(ev.ts);
+    const timeStr = d.toLocaleTimeString('en-US', {hour12:false});
+    const el = document.createElement('div');
+    el.className = 'detail-event';
+    el.style.animationDelay = (i * 0.05) + 's';
+    el.innerHTML = `
+      <div class="detail-event-header">
+        <span>${ev.icon}</span>
+        <span class="detail-event-label">${escHtml(ev.label)}</span>
+        <span class="detail-event-ts">${timeStr}</span>
+      </div>
+      ${ev.detail ? `<div class="detail-event-body">${escHtml(ev.detail)}</div>` : ''}
+    `;
+    body.appendChild(el);
+  });
+  body.scrollTop = body.scrollHeight;
+}
+
+// ─────────────────────────────────────────────
+// WebSocket
+// ─────────────────────────────────────────────
+let ws;
+function connectWS() {
+  ws = new WebSocket('ws://localhost:8000/ws');
+
+  ws.onopen = () => {
+    const dot = document.getElementById('wsDot');
+    dot.style.background = 'var(--green)';
+    dot.style.boxShadow  = '0 0 8px var(--green)';
+    dot.style.animation  = 'blink 1.5s infinite';
+  };
+
+  ws.onclose = () => {
+    const dot = document.getElementById('wsDot');
+    dot.style.background = '#ff4444';
+    dot.style.boxShadow  = 'none';
+    dot.style.animation  = 'none';
+    setTimeout(connectWS, 2000);
+  };
+
+  ws.onmessage = (event) => {
+    let data;
+    try { data = JSON.parse(event.data); }
+    catch { return; }
+
+    const { step, label, icon, detail, ts } = data;
+
+    // Determine which node this event belongs to
+    const nodeId = STEP_MAP[step];
+
+    // Store event on node
+    if (nodeId && nodeEvents[nodeId]) {
+      nodeEvents[nodeId].push(data);
+      // Refresh inspector if this node is selected
+      if (selectedNode === nodeId) refreshDetail(nodeId);
+    }
+
+    // Activate node
+    if (nodeId) activateNode(nodeId);
+
+    // Final answer
+    if (step === 'final_answer') {
+      markDone('answer');
+      activeNode = null;
+      document.getElementById('answerBanner').style.display = 'block';
+      document.getElementById('answerText').textContent = detail;
+      document.getElementById('runBtn').disabled = false;
+    }
+
+    if (step === 'error') {
+      document.getElementById('runBtn').disabled = false;
+    }
+
+    // Log
+    addLog(icon, label, detail, ts);
+  };
+}
+
+connectWS();
+
+// ─────────────────────────────────────────────
+// Run query
+// ─────────────────────────────────────────────
+async function runQuery() {
+  const q = document.getElementById('query').value.trim();
+  if (!q) return;
+
+  resetAll();
+  document.getElementById('runBtn').disabled = true;
+
+  try {
+    await fetch(`/ask?query=${encodeURIComponent(q)}`);
+  } catch(e) {
+    addLog('❌', 'Request failed', e.message, Date.now());
+    document.getElementById('runBtn').disabled = false;
+  }
+}
+
+document.getElementById('query').addEventListener('keydown', e => {
+  if (e.key === 'Enter') runQuery();
+});
+
+// ─────────────────────────────────────────────
+// Util
+// ─────────────────────────────────────────────
+function escHtml(str) {
+  return String(str)
+    .replace(/&/g,'&amp;')
+    .replace(/</g,'&lt;')
+    .replace(/>/g,'&gt;')
+    .replace(/"/g,'&quot;');
+}
+</script>
+</body>
+</html>
